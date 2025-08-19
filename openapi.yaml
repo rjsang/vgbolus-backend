@@ -1,0 +1,309 @@
+openapi: 3.0.3
+info:
+  title: VgBolus Insulin Calculation API
+  description: |
+    API for calculating insulin bolus recommendations based on carbohydrate, protein, and fat content.
+    
+    **⚠️ Medical Disclaimer:** This API is for educational and demonstration purposes only. 
+    Do not use for actual medical decisions. Always consult healthcare professionals for insulin dosing.
+    
+    ## Available Methods
+    
+    ### Method A (Dual Bolus)
+    - **Use case:** High fat (>40g) and high protein (>25g) meals
+    - **Algorithm:** Increases carb equivalent by 32.5%, delivers 50% upfront and 50% extended over 2.5 hours
+    - **Source:** [Diabetes Educators Calgary](https://www.diabeteseducatorscalgary.ca/medications/insulin/insulin-for-protein-and-fat.html)
+    
+    ### Warsaw Method
+    - **Use case:** General protein/fat calculation for insulin pumps
+    - **Algorithm:** Normal carb bolus + extended bolus based on (protein + fat calories) ÷ 10
+    - **Duration:** 3-8 hours based on protein/fat carb equivalent
+    - **Source:** [Diabetes Educators Calgary](https://www.diabeteseducatorscalgary.ca/medications/insulin/insulin-for-protein-and-fat.html)
+  version: 1.0.0
+  contact:
+    name: VgBolus API Support
+    email: support@vgbolus.com
+  license:
+    name: MIT
+    url: https://opensource.org/licenses/MIT
+
+servers:
+  - url: http://localhost:8080
+    description: Development server
+  - url: https://api.vgbolus.com
+    description: Production server
+
+paths:
+  /hello:
+    get:
+      tags:
+        - Health Check
+      summary: Simple health check endpoint
+      description: Returns a simple greeting to verify the API is running
+      responses:
+        '200':
+          description: API is running
+          content:
+            text/plain:
+              schema:
+                type: string
+                example: "hello world"
+
+  /api/bolus/calculate:
+    post:
+      tags:
+        - Method A (Dual Bolus)
+      summary: Calculate insulin bolus using Method A
+      description: |
+        Calculates insulin bolus for high fat (>40g) and high protein (>25g) meals using Method A.
+        
+        **Algorithm:**
+        - If fat > 40g AND protein > 25g: Increase carbs by 32.5%, split 50/50 over 2.5 hours
+        - Otherwise: Standard bolus (100% upfront)
+        
+        **Medical Source:** Diabetes Educators Calgary Method A
+      operationId: calculateBolusMethodA
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BolusRequest'
+            examples:
+              high_fat_protein:
+                summary: High fat and protein meal
+                description: Triggers Method A dual bolus calculation
+                value:
+                  carbohydrateGrams: 45.0
+                  fatGrams: 50.0
+                  proteinGrams: 30.0
+              normal_meal:
+                summary: Normal meal
+                description: Standard bolus (doesn't trigger Method A)
+                value:
+                  carbohydrateGrams: 30.0
+                  fatGrams: 15.0
+                  proteinGrams: 20.0
+      responses:
+        '200':
+          description: Successful calculation
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BolusResponse'
+              examples:
+                dual_bolus:
+                  summary: Dual bolus result
+                  description: Result when Method A criteria are met
+                  value:
+                    upfrontCarbs: 29.9
+                    extendedCarbs: 29.9
+                    extendDurationMinutes: 150
+                standard_bolus:
+                  summary: Standard bolus result
+                  description: Result when Method A criteria are not met
+                  value:
+                    upfrontCarbs: 30.0
+                    extendedCarbs: 0.0
+                    extendDurationMinutes: 0
+        '400':
+          description: Invalid input
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error: "Carbohydrate, fat, and protein grams must be non-negative"
+
+  /api/warsaw/calculate:
+    post:
+      tags:
+        - Warsaw Method
+      summary: Calculate insulin bolus using Warsaw Method
+      description: |
+        Calculates insulin bolus using the Warsaw Method for insulin pumps.
+        
+        **Algorithm:**
+        1. Normal carb bolus (upfront)
+        2. Extended bolus: (protein calories + fat calories) ÷ 10 = carb equivalent
+        3. Duration based on carb equivalent: 3-8 hours
+        
+        **Medical Source:** Diabetes Educators Calgary Method B (Warsaw Method)
+      operationId: calculateBolusWarsaw
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WarsawRequest'
+            examples:
+              typical_meal:
+                summary: Typical mixed meal
+                description: Standard protein/fat calculation
+                value:
+                  carbohydrateGrams: 45.0
+                  proteinGrams: 25.0
+                  fatGrams: 20.0
+              high_protein_fat:
+                summary: High protein and fat meal
+                description: Results in longer extended bolus duration
+                value:
+                  carbohydrateGrams: 30.0
+                  proteinGrams: 40.0
+                  fatGrams: 35.0
+      responses:
+        '200':
+          description: Successful calculation
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BolusResponse'
+              examples:
+                short_duration:
+                  summary: Short duration result
+                  description: Low protein/fat content (3 hours)
+                  value:
+                    upfrontCarbs: 45.0
+                    extendedCarbs: 8.1
+                    extendDurationMinutes: 180
+                long_duration:
+                  summary: Long duration result
+                  description: High protein/fat content (8 hours)
+                  value:
+                    upfrontCarbs: 30.0
+                    extendedCarbs: 47.5
+                    extendDurationMinutes: 480
+        '400':
+          description: Invalid input
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error: "Carbohydrate, fat, and protein grams must be non-negative"
+
+components:
+  schemas:
+    BolusRequest:
+      type: object
+      required:
+        - carbohydrateGrams
+        - fatGrams
+        - proteinGrams
+      properties:
+        carbohydrateGrams:
+          type: number
+          format: double
+          minimum: 0
+          description: Grams of carbohydrates in the meal
+          example: 45.0
+        fatGrams:
+          type: number
+          format: double
+          minimum: 0
+          description: Grams of fat in the meal
+          example: 25.0
+        proteinGrams:
+          type: number
+          format: double
+          minimum: 0
+          description: Grams of protein in the meal
+          example: 30.0
+      description: Request payload for Method A bolus calculation
+
+    WarsawRequest:
+      type: object
+      required:
+        - carbohydrateGrams
+        - proteinGrams
+        - fatGrams
+      properties:
+        carbohydrateGrams:
+          type: number
+          format: double
+          minimum: 0
+          description: Grams of carbohydrates in the meal
+          example: 45.0
+        proteinGrams:
+          type: number
+          format: double
+          minimum: 0
+          description: Grams of protein in the meal
+          example: 25.0
+        fatGrams:
+          type: number
+          format: double
+          minimum: 0
+          description: Grams of fat in the meal
+          example: 20.0
+      description: Request payload for Warsaw Method bolus calculation
+
+    BolusResponse:
+      type: object
+      required:
+        - upfrontCarbs
+        - extendedCarbs
+        - extendDurationMinutes
+      properties:
+        upfrontCarbs:
+          type: number
+          format: double
+          description: |
+            Carbohydrate grams to bolus immediately.
+            
+            **Method A:** Adjusted carbs × 50% (if criteria met) or total carbs (if not)
+            **Warsaw:** Original carbohydrate grams
+          example: 29.9
+        extendedCarbs:
+          type: number
+          format: double
+          description: |
+            Carbohydrate grams to bolus as extended/dual bolus.
+            
+            **Method A:** Adjusted carbs × 50% (if criteria met) or 0 (if not)
+            **Warsaw:** Protein/fat carb equivalent for extended bolus
+          example: 29.9
+        extendDurationMinutes:
+          type: integer
+          minimum: 0
+          description: |
+            Duration for extended/dual bolus in minutes.
+            
+            **Method A:** 150 minutes (2.5 hours) if criteria met, 0 otherwise
+            **Warsaw:** 180-480 minutes (3-8 hours) based on protein/fat amount
+          example: 150
+      description: |
+        Unified response for both calculation methods.
+        
+        **Usage:** Apply carb-to-insulin ratio to both upfrontCarbs and extendedCarbs separately.
+
+    ErrorResponse:
+      type: object
+      required:
+        - error
+      properties:
+        error:
+          type: string
+          description: Error message describing what went wrong
+          example: "Carbohydrate, fat, and protein grams must be non-negative"
+      description: Error response for validation failures
+
+tags:
+  - name: Health Check
+    description: API health and status endpoints
+  - name: Method A (Dual Bolus)
+    description: |
+      Method A calculations for high fat/protein meals.
+      
+      **Criteria:** Fat > 40g AND Protein > 25g
+      **Algorithm:** Increase carbs by 32.5%, split 50/50 over 2.5 hours
+  - name: Warsaw Method
+    description: |
+      Warsaw Method calculations for insulin pump users.
+      
+      **Algorithm:** Normal carb bolus + extended bolus for protein/fat
+      **Duration:** 3-8 hours based on protein/fat content
+
+externalDocs:
+  description: Medical source documentation
+  url: https://www.diabeteseducatorscalgary.ca/medications/insulin/insulin-for-protein-and-fat.html

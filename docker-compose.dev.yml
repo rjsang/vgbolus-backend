@@ -1,0 +1,17 @@
+version: '3.8'
+
+services:
+  vgbolus-backend-dev:
+    build:
+      context: .
+      dockerfile: .devcontainer/Dockerfile.dev
+    ports:
+      - "8080:8080"
+    volumes:
+      - .:/workspace:cached
+      - ~/.m2:/root/.m2:cached
+    working_dir: /workspace
+    command: mvn spring-boot:run
+    environment:
+      - SPRING_PROFILES_ACTIVE=dev
+      - SPRING_DEVTOOLS_RESTART_ENABLED=true
